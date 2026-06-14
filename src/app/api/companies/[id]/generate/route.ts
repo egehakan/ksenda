@@ -5,6 +5,7 @@ import {
   generateLinkedInMessageWithRetry,
 } from '@/lib/services/gemini';
 import { transitionState } from '@/lib/services/pipeline';
+import { verifyRecipientEmail } from '@/lib/services/verify-email';
 import { PIPELINE_STATES, GEMINI_MODEL } from '@/lib/constants';
 import { getCurrentUser } from '@/lib/auth';
 
@@ -69,6 +70,22 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         },
         { status: 400 }
       );
+    }
+
+    // Deliverability gate (email channel): don't spend a Gemini draft on a
+    // mailbox MillionVerifier flags as dead. No-op when no key is configured;
+    // only blocks on invalid/disposable.
+    if (channel === 'email' && company.targetContactEmail) {
+      const verdict = await verifyRecipientEmail(company.targetContactEmail);
+      if (verdict.blocked) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Recipient email failed verification (${verdict.result} mailbox). Re-find the contact or switch channel.`,
+          },
+          { status: 422 }
+        );
+      }
     }
 
     let promptToUse = customPrompt;

@@ -13,6 +13,7 @@ import {
   generateLinkedInMessageWithRetry,
 } from "@/lib/services/gemini";
 import { transitionState, markEmailNotGenerated } from "@/lib/services/pipeline";
+import { verifyRecipientEmail } from "@/lib/services/verify-email";
 import { PIPELINE_STATES, GEMINI_MODEL } from "@/lib/constants";
 import type { AiDetectionResult } from "@/lib/services/ai-detector";
 
@@ -131,6 +132,21 @@ export async function processOneCompanyForGeneration(
   if (channel === "linkedin" && !bestContact.person.linkedin_url) {
     await markEmailNotGenerated(userId, companyId, "contact_found_no_linkedin");
     return { kind: "no_contact", reason: "contact_found_no_linkedin" };
+  }
+
+  // Verify deliverability before spending a Gemini draft. MillionVerifier
+  // flags pattern-guessed mailboxes that hard-bounce (550 "No such user").
+  // No-op when no key is set; only blocks on invalid/disposable.
+  if (channel === "email" && bestContact.enrichedEmail) {
+    const verdict = await verifyRecipientEmail(bestContact.enrichedEmail);
+    if (verdict.blocked) {
+      await markEmailNotGenerated(
+        userId,
+        companyId,
+        `contact_email_invalid:${verdict.result}`
+      );
+      return { kind: "no_contact", reason: "contact_email_invalid" };
+    }
   }
 
   const promptToUse = await resolvePrompt(userId, input.customPrompt, channel);

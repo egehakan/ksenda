@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { findBestContact } from '@/lib/services/apollo';
+import { verifyRecipientEmail } from '@/lib/services/verify-email';
 import { getCurrentUser } from '@/lib/auth';
 
 export const maxDuration = 300;
@@ -80,11 +81,22 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       },
     });
 
+    // Informational deliverability check so the UI can warn before the user
+    // tries to generate (the generate route is the actual enforcement gate).
+    // No-op when no MillionVerifier key is configured.
+    const emailVerification =
+      channel === 'email' && contactData.email
+        ? await verifyRecipientEmail(contactData.email)
+        : null;
+
     return NextResponse.json({
       success: true,
       contact: contactData,
       hasEmail: !!contactData.email,
       hasLinkedIn: !!contactData.linkedinUrl,
+      emailVerification: emailVerification
+        ? { result: emailVerification.result, blocked: emailVerification.blocked }
+        : null,
     });
   } catch (error) {
     console.error('Error finding contact:', error);
