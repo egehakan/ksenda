@@ -40,8 +40,25 @@ export async function GET(request: NextRequest) {
             targetContactFirstName: true,
             targetContactLastName: true,
             targetContactEmail: true,
+            targetContactLinkedinUrl: true,
             targetContactTitle: true,
             clientStatus: true,
+            // The original initial email this follow-up replies to — so the
+            // review UI can show the recipient the thread it is bumping.
+            email: {
+              select: {
+                id: true,
+                channel: true,
+                subject: true,
+                editedSubject: true,
+                finalSubject: true,
+                body: true,
+                editedBody: true,
+                finalBody: true,
+                sentAt: true,
+                language: true,
+              },
+            },
           },
         },
       },

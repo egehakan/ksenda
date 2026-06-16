@@ -546,7 +546,12 @@ export async function sendApprovedFollowUp(
   const fuPlatform = (followUp.channel || 'email') as 'email' | 'linkedin';
   let nextFollowUpAt: Date | null = null;
   let newClientStatus: string = 'contacted';
-  if (newStep < 3) {
+  // A one-and-done follow-up (isFinal, from /run-followups) is terminal: never
+  // schedule a next step. Leaving nextFollowUpAt null keeps the company out of
+  // processDueFollowUps forever, so the app's "process" path can't generate a 2nd.
+  if (followUp.isFinal) {
+    newClientStatus = 'no_reply';
+  } else if (newStep < 3) {
     const nextPrompt = await prisma.followUpPrompt.findFirst({
       where: { userId, step: (newStep + 1) as number, platform: fuPlatform },
     });
@@ -636,7 +641,10 @@ export async function markFollowUpAsSent(
   const newStep = followUp.step;
   let nextFollowUpAt: Date | null = null;
   let newClientStatus: string = 'contacted';
-  if (newStep < 3) {
+  // One-and-done (isFinal) follow-ups are terminal — no next step is scheduled.
+  if (followUp.isFinal) {
+    newClientStatus = 'no_reply';
+  } else if (newStep < 3) {
     const nextPrompt = await prisma.followUpPrompt.findFirst({
       where: { userId, step: (newStep + 1) as number, platform: 'linkedin' },
     });

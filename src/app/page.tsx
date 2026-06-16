@@ -21,6 +21,9 @@ import { SendConfirmationDialog } from "@/components/pipeline/send-confirmation-
 import { BatchSendConfirmationDialog } from "@/components/pipeline/batch-send-confirmation-dialog";
 import { LinkedInSendModal } from "@/components/pipeline/linkedin-send-modal";
 import { EmailReviewModal } from "@/components/pipeline/email-review-modal";
+import { FollowUpCard } from "@/components/pipeline/followup-card";
+import { FollowUpReviewModal } from "@/components/pipeline/followup-review-modal";
+import { type FollowUpRow, followUpStatus, type FollowUpStatus } from "@/components/pipeline/followup-types";
 import { PromptsManager } from "@/components/pipeline/prompts-manager";
 import { CompanySearch } from "@/components/apollo/company-search";
 import { PeopleSearch } from "@/components/apollo/people-search";
@@ -111,6 +114,11 @@ export default function Dashboard() {
   const [batchSendDialogOpen, setBatchSendDialogOpen] = useState(false);
   const [sendTargetIds, setSendTargetIds] = useState<string[]>([]);
   const [channelFilter, setChannelFilter] = useState<"all" | "email" | "linkedin">("all");
+  // Pipeline tab sub-view: the normal initial-email pipeline, or the follow-up
+  // drafts (reviewed/approved/sent exactly like initial emails).
+  const [pipelineView, setPipelineView] = useState<"initial" | "followups">("initial");
+  const [followUpFilter, setFollowUpFilter] = useState<"all" | FollowUpStatus>("all");
+  const [reviewingFollowUp, setReviewingFollowUp] = useState<FollowUpRow | null>(null);
   const [pipelinePage, setPipelinePage] = useState(1);
   const PIPELINE_PER_PAGE = 50;
   // Single + batch LinkedIn manual-send modal targets. Drives <LinkedInSendModal>.
@@ -209,6 +217,87 @@ export default function Dashboard() {
     },
     enabled: !!activeState,
     staleTime: 0,
+  });
+
+  // Follow-up drafts for the Pipeline tab's Follow-ups sub-view. Fetches ALL
+  // (no status param) so we can derive draft/approved/sent counts client-side;
+  // only loaded when the user is actually on the Follow-ups view.
+  const { data: followUpsData, isLoading: isLoadingFollowUps } = useQuery({
+    queryKey: ["followups"],
+    queryFn: async () => {
+      const res = await fetch("/api/followups");
+      if (!res.ok) throw new Error("Failed to load follow-ups");
+      return res.json() as Promise<{ followUps: FollowUpRow[] }>;
+    },
+    // Loaded whenever the Pipeline tab is open so the toggle's draft-count
+    // badge is live even while viewing the initial-email pipeline.
+    enabled: activeTab === "dashboard",
+    staleTime: 0,
+  });
+
+  const invalidateFollowUps = () =>
+    queryClient.invalidateQueries({ queryKey: ["followups"] });
+
+  // Edit a follow-up's subject/body without approving (mirrors saveReviewMutation).
+  const saveFollowUpMutation = useMutation({
+    mutationFn: async ({ id, subject, body }: { id: string; subject: string; body: string }) => {
+      const res = await fetch(`/api/followups/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ editedSubject: subject, editedBody: body }),
+      });
+      if (!res.ok) throw new Error("Save failed");
+      return res.json();
+    },
+    onSuccess: invalidateFollowUps,
+  });
+
+  // Approve a follow-up (optionally saving edits first), mirrors approveMutation.
+  const approveFollowUpMutation = useMutation({
+    mutationFn: async ({ id, subject, body }: { id: string; subject?: string; body?: string }) => {
+      const res = await fetch(`/api/followups/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approve: true, editedSubject: subject, editedBody: body }),
+      });
+      if (!res.ok) throw new Error("Approve failed");
+      return res.json();
+    },
+    onSuccess: invalidateFollowUps,
+  });
+
+  // Send an approved EMAIL follow-up over SMTP (threaded reply).
+  const sendFollowUpMutation = useMutation({
+    mutationFn: async ({ id, recipientEmail, senderEmail }: { id: string; recipientEmail: string; senderEmail: string }) => {
+      const res = await fetch(`/api/followups/${id}/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recipientEmail, senderEmail }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Send failed");
+      return res.json();
+    },
+    onSuccess: invalidateFollowUps,
+  });
+
+  // Mark a LinkedIn follow-up sent (manual paste — never SMTP).
+  const markFollowUpSentMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await fetch(`/api/followups/${id}/mark-sent`, { method: "POST" });
+      if (!res.ok) throw new Error("Mark sent failed");
+      return res.json();
+    },
+    onSuccess: invalidateFollowUps,
+  });
+
+  // Discard an unsent follow-up draft.
+  const deleteFollowUpMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await fetch(`/api/followups/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Delete failed");
+      return res.json();
+    },
+    onSuccess: invalidateFollowUps,
   });
 
   const saveReviewMutation = useMutation({
@@ -501,6 +590,19 @@ export default function Dashboard() {
   const totalCompaniesAtState: number = companiesData?.total ?? companies.length;
   const totalPages = Math.max(1, Math.ceil(totalCompaniesAtState / PIPELINE_PER_PAGE));
 
+  // Follow-up drafts, derived status (draft/approved/sent) + per-status counts.
+  const allFollowUps: FollowUpRow[] = followUpsData?.followUps || [];
+  const followUpCounts = {
+    all: allFollowUps.length,
+    draft: allFollowUps.filter((f) => followUpStatus(f) === "draft").length,
+    approved: allFollowUps.filter((f) => followUpStatus(f) === "approved").length,
+    sent: allFollowUps.filter((f) => followUpStatus(f) === "sent").length,
+  };
+  const visibleFollowUps =
+    followUpFilter === "all"
+      ? allFollowUps
+      : allFollowUps.filter((f) => followUpStatus(f) === followUpFilter);
+
   const selectedCompanies: Company[] = companies.filter((c) =>
     selectedCompanyIds.has(c.id)
   );
@@ -576,6 +678,45 @@ export default function Dashboard() {
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           {/* Pipeline */}
           <TabsContent value="dashboard">
+            {/* Initial-email pipeline vs Follow-up drafts */}
+            <div className="px-4 sm:px-6 lg:px-8 pt-6">
+              <div
+                role="radiogroup"
+                aria-label="Pipeline view"
+                className="inline-flex w-fit overflow-hidden rounded-md border border-[var(--color-line)]"
+              >
+                {(
+                  [
+                    ["initial", "Initial emails"],
+                    ["followups", "Follow-ups"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="radio"
+                    aria-checked={pipelineView === key}
+                    onClick={() => setPipelineView(key)}
+                    className={
+                      "inline-flex items-center gap-1.5 whitespace-nowrap text-[12.5px] leading-none transition-colors px-3.5 py-2 border-l border-[var(--color-line)] first:border-l-0 " +
+                      (pipelineView === key
+                        ? "bg-[var(--color-accent)]/12 text-[var(--color-accent)]"
+                        : "text-[var(--color-fg-muted)] hover:text-[var(--color-fg)] hover:bg-[var(--color-panel)]")
+                    }
+                  >
+                    {label}
+                    {key === "followups" && followUpCounts.draft > 0 && (
+                      <span className="ml-0.5 inline-flex items-center justify-center min-w-[16px] px-1 h-4 rounded-full bg-[var(--color-accent)] text-[var(--color-accent-fg)] tabular-nums text-[10px] font-medium">
+                        {followUpCounts.draft}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {pipelineView === "initial" ? (
+            <>
             <PipelineStats
               stats={stats}
               onStateClick={handleStateClick}
@@ -748,6 +889,91 @@ export default function Dashboard() {
                 </p>
               </div>
             )}
+            </>
+            ) : (
+              /* ---- Follow-ups sub-view: review / approve / send, just like initial emails ---- */
+              <section>
+                <div className="px-4 sm:px-6 lg:px-8 pt-8 pb-5 flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-semibold tracking-tight text-[var(--color-fg)]">
+                      Follow-ups
+                    </h2>
+                    <p className="mt-0.5 text-sm text-muted-foreground tabular-nums">
+                      {visibleFollowUps.length}{" "}
+                      {visibleFollowUps.length === 1 ? "follow-up" : "follow-ups"}
+                    </p>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Follow-up status filter"
+                    className="inline-flex w-fit overflow-hidden rounded-md border border-[var(--color-line)]"
+                  >
+                    {(
+                      [
+                        ["all", "All"],
+                        ["draft", "Draft"],
+                        ["approved", "Approved"],
+                        ["sent", "Sent"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="radio"
+                        aria-checked={followUpFilter === key}
+                        onClick={() => setFollowUpFilter(key)}
+                        className={
+                          "inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] leading-none transition-colors px-3 py-1.5 border-l border-[var(--color-line)] first:border-l-0 " +
+                          (followUpFilter === key
+                            ? "bg-[var(--color-accent)]/12 text-[var(--color-accent)]"
+                            : "text-[var(--color-fg-muted)] hover:text-[var(--color-fg)] hover:bg-[var(--color-panel)]")
+                        }
+                      >
+                        {label}
+                        <span className="tabular-nums text-[10px] text-[var(--color-fg-subtle)]">
+                          {followUpCounts[key]}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {isLoadingFollowUps ? (
+                  <div className="px-4 sm:px-6 lg:px-8 py-12 flex items-center gap-3 text-muted-foreground text-sm">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Loading…
+                  </div>
+                ) : visibleFollowUps.length === 0 ? (
+                  <div className="px-4 sm:px-6 lg:px-8 py-12 text-sm text-muted-foreground">
+                    No {followUpFilter === "all" ? "" : followUpFilter + " "}follow-ups yet.
+                    Generate them with the <span className="font-mono text-[var(--color-fg-muted)]">/run-followups</span> command, then review, approve, and send them here.
+                  </div>
+                ) : (
+                  <div className="mx-4 sm:mx-6 lg:mx-8 rounded-lg border border-[var(--color-line-soft)] bg-[var(--color-panel)] overflow-hidden shadow-sm divide-y divide-[var(--color-line-soft)]">
+                    {visibleFollowUps.map((fu) => (
+                      <FollowUpCard
+                        key={fu.id}
+                        followUp={fu}
+                        onReview={(id) => {
+                          const f = allFollowUps.find((x) => x.id === id);
+                          if (f) setReviewingFollowUp(f);
+                        }}
+                        onApprove={async (id) => {
+                          await approveFollowUpMutation.mutateAsync({ id });
+                        }}
+                        onSend={(id) => {
+                          const f = allFollowUps.find((x) => x.id === id);
+                          if (f) setReviewingFollowUp(f);
+                        }}
+                        onDelete={async (id) => {
+                          await deleteFollowUpMutation.mutateAsync(id);
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
           </TabsContent>
 
           {/* Companies */}
@@ -911,6 +1137,28 @@ export default function Dashboard() {
           const wasApproved = reviewingCompany?.pipelineState === PIPELINE_STATES.APPROVED_TO_SEND;
           await regenerateEmailMutation.mutateAsync(companyId);
           if (wasApproved) setActiveState(PIPELINE_STATES.PENDING_REVIEW);
+        }}
+      />
+
+      <FollowUpReviewModal
+        isOpen={!!reviewingFollowUp}
+        onClose={() => setReviewingFollowUp(null)}
+        followUp={reviewingFollowUp}
+        onSave={async (id, subject, body) => {
+          await saveFollowUpMutation.mutateAsync({ id, subject, body });
+          // Reflect the save in the open modal so the "Unsaved" flag resets.
+          setReviewingFollowUp((prev) =>
+            prev && prev.id === id ? { ...prev, editedSubject: subject, editedBody: body } : prev
+          );
+        }}
+        onApprove={async (id, subject, body) => {
+          await approveFollowUpMutation.mutateAsync({ id, subject, body });
+        }}
+        onSend={async (id, recipientEmail, senderEmail) => {
+          await sendFollowUpMutation.mutateAsync({ id, recipientEmail, senderEmail });
+        }}
+        onMarkLinkedInSent={async (id) => {
+          await markFollowUpSentMutation.mutateAsync(id);
         }}
       />
 
