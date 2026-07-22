@@ -56,7 +56,11 @@ export function signatureHtml(lang?: string | null): string {
   const display = l === "tr" ? "rehoz.com/tr" : "rehoz.com";
   return (
     `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:13px;line-height:1.5;color:${BODY_INK};">` +
-    `<div style="font-size:15px;font-weight:800;color:${NAVY};letter-spacing:-0.01em;">Reh<span style="display:inline-block;width:8px;height:8px;border-radius:8px;background-color:${ORANGE};margin:0 1px;"></span>z</div>` +
+    // The logo dot is a real glyph, not an empty span with a background: dark-mode
+    // engines (Spark, etc.) neutralize background colors, which erased the dot and
+    // rendered the wordmark as "Rehz". A colored character always draws, and also
+    // survives the plain-text conversion.
+    `<div style="font-size:15px;font-weight:800;color:${NAVY};letter-spacing:-0.01em;">Reh<span style="color:${ORANGE};font-size:0.8em;">●</span>z</div>` +
     `<div style="margin-top:6px;"><strong style="color:${NAVY};font-weight:700;">${NAME}</strong> &middot; ${c.title}</div>` +
     `<div style="color:${BODY_INK};">${c.role}</div>` +
     `<div style="color:${META_INK};font-size:12px;">${c.location} &middot; ${PHONE}</div>` +
