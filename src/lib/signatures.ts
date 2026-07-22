@@ -1,11 +1,16 @@
-// Localized HTML email signatures (app send path). Kept in sync with
-// automation/lib/signatures.cjs. The signature is identical across accounts;
-// only the language varies, by the email's language (en|tr): translated title/
-// role/location and a website link to the Rehoz site rehoz.com (Turkish
-// recipients get rehoz.com/tr). Applied at send time in place of the static
-// User.signature so a mixed-language account signs each mail correctly — this
-// is the actual source of truth; the static Settings-page copy in User.signature
-// is display-only and never read here.
+// NOT WIRED INTO SENDING. The live signature is User.signature (edited in
+// Settings, stored per account in the DB) and the send path attaches it
+// verbatim. This module used to override that at send time, which silently
+// discarded whatever the account had saved — Settings showed one signature and
+// recipients got another. Do NOT reconnect it to email-sender.ts / smtp.cjs.
+// Kept only as a reference for the localized (en|tr) markup, and note it
+// hardcodes one person's name/phone, so it is not safe as a multi-tenant
+// fallback.
+//
+// Localized HTML email signatures. Kept in sync with
+// automation/lib/signatures.cjs. Only the language varies (en|tr): translated
+// title/role/location and a website link to rehoz.com (Turkish gets
+// rehoz.com/tr).
 // German was retired (June 2026) — DACH recipients get the English signature;
 // any stale 'de' on an old row coerces to 'en'.
 //
@@ -44,10 +49,7 @@ export function normSignatureLang(lang?: string | null): SignatureLang {
   return lang === "tr" ? "tr" : "en";
 }
 
-// `firstTouch` is accepted for call-site compatibility (every caller passes
-// `!threading`) but no longer changes the output — the booking link this used
-// to gate was dropped from the signature entirely.
-export function signatureHtml(lang?: string | null, _firstTouch = false): string {
+export function signatureHtml(lang?: string | null): string {
   const l = normSignatureLang(lang);
   const c = COPY[l];
   const url = l === "tr" ? `${SITE_BASE}/tr` : SITE_BASE;
