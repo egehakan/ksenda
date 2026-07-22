@@ -59,6 +59,10 @@ function stripHtml(html: string): string {
     .replace(/<\/div>/gi, '\n')
     .replace(/<[^>]*>/g, '')
     .replace(/&nbsp;/g, ' ')
+    // Separator used throughout the signature; without this the plain-text
+    // alternative shows a literal "&middot;". Decode before &amp; so an
+    // escaped "&amp;middot;" in the body is not double-decoded.
+    .replace(/&middot;/g, '·')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
