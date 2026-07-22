@@ -1,7 +1,6 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 import prisma from '@/lib/prisma';
 import { PIPELINE_STATES } from '@/lib/constants';
-import { signatureHtml } from '@/lib/signatures';
 import { transitionState } from './pipeline';
 
 interface SendResult {
@@ -187,6 +186,10 @@ export async function verifySmtpConfig(user: UserSmtpConfig): Promise<VerifyResu
  * Send a single email via the user's SMTP. Optional `threading` lets the
  * caller thread this message onto a previous message-id (i.e. for follow-ups,
  * Gmail will then collapse them into the same conversation).
+ *
+ * `lang` is accepted (callers pass the row's language) but does NOT affect the
+ * signature — that always comes from the account's saved User.signature. Do not
+ * reintroduce a code-generated signature keyed off this value.
  */
 export async function sendEmailViaSmtp(
   user: UserSmtpConfig,
@@ -197,6 +200,7 @@ export async function sendEmailViaSmtp(
   threading?: { inReplyTo: string; references?: string[] },
   lang?: string | null
 ): Promise<SendResult> {
+  void lang;
   let cfg: ResolvedSmtp;
   try {
     cfg = resolveSmtpConfig(user);
@@ -207,14 +211,11 @@ export async function sendEmailViaSmtp(
     };
   }
 
-  // Localized signature by the email's language (en|tr; stale 'de' coerces to
-  // en). Overrides the account's static signature so a mixed-language account
-  // (e.g. Turkish to Turkey + English to UAE) signs each mail in the right
-  // language with the matching egehakankaraagac.com/<lang> landing link.
-  // First-touch sends (no
-  // threading) drop the cal.com booking link from the signature; follow-ups
-  // thread, so they keep it.
-  if (lang) cfg.signature = signatureHtml(lang, !threading);
+  // The signature is whatever the account has saved on the User row
+  // (cfg.signature, set by resolveSmtpConfig) — edit it in Settings and that is
+  // exactly what ships. It is deliberately NOT regenerated from code here: doing
+  // so silently discarded the saved signature, so Settings showed one thing and
+  // recipients got another. Keep the DB the single source of truth.
 
   const fromEmail = customSenderEmail || cfg.fromEmail;
 
