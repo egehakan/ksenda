@@ -25,7 +25,6 @@ const LINKEDIN = "https://www.linkedin.com/in/egehakankar";
 const SITE_BASE = "https://rehoz.com";
 const PHONE = "+90 507 738 52 77";
 const NAME = "Ege Hakan Karaağaç";
-const NAVY = "#0D1B33";
 const ORANGE = "#EC8A36";
 const BODY_INK = "#1F2937";
 const META_INK = "#6B7280";
@@ -60,13 +59,13 @@ export function signatureHtml(lang?: string | null): string {
     // engines (Spark, etc.) neutralize background colors, which erased the dot and
     // rendered the wordmark as "Rehz". A colored character always draws, and also
     // survives the plain-text conversion.
-    `<div style="font-size:15px;font-weight:800;color:${NAVY};letter-spacing:-0.01em;">Reh<span style="color:${ORANGE};font-size:0.8em;">●</span>z</div>` +
-    `<div style="margin-top:6px;"><strong style="color:${NAVY};font-weight:700;">${NAME}</strong> &middot; ${c.title}</div>` +
+    `<div style="font-size:15px;font-weight:800;color:${BODY_INK};letter-spacing:-0.01em;">Reh<span style="color:${ORANGE};font-size:0.8em;">●</span>z</div>` +
+    `<div style="margin-top:6px;"><strong style="color:${BODY_INK};font-weight:700;">${NAME}</strong> &middot; ${c.title}</div>` +
     `<div style="color:${BODY_INK};">${c.role}</div>` +
     `<div style="color:${META_INK};font-size:12px;">${c.location} &middot; ${PHONE}</div>` +
     `<div style="margin-top:8px;">` +
-    `<a href="${url}" style="color:${NAVY};text-decoration:underline;">${display}</a> &middot; ` +
-    `<a href="${LINKEDIN}" style="color:${NAVY};text-decoration:underline;">${c.linkedin}</a>` +
+    `<a href="${url}" style="color:${BODY_INK};text-decoration:underline;">${display}</a> &middot; ` +
+    `<a href="${LINKEDIN}" style="color:${BODY_INK};text-decoration:underline;">${c.linkedin}</a>` +
     `</div></div>`
   );
 }
