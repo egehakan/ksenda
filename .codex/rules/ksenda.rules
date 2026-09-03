@@ -1,0 +1,23 @@
+prefix_rule(
+    pattern = ["npx", "prisma", "generate"],
+    decision = "allow",
+    justification = "Generate the checked-out Ksenda Prisma client.",
+)
+
+prefix_rule(
+    pattern = ["npx", "tsc"],
+    decision = "allow",
+    justification = "Run the Ksenda TypeScript compiler.",
+)
+
+prefix_rule(
+    pattern = ["npm", "run", ["build", "lint", "db:migrate", "db:generate"]],
+    decision = "allow",
+    justification = "Run established Ksenda validation and database package scripts.",
+)
+
+prefix_rule(
+    pattern = ["pnpm", ["build", "install", "tsc", "db:migrate", "db:generate"]],
+    decision = "allow",
+    justification = "Run established Ksenda package-manager commands.",
+)
